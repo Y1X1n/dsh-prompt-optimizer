@@ -186,38 +186,72 @@ function writeJson(res: import('node:http').ServerResponse, status: number, body
   res.end(payload)
 }
 
-/**
- * 把 `host[:port]` authority 拆成 hostname 与显式端口。
- *
- * WHATWG 会按 scheme 剥离默认端口,所以两个 special scheme 各解析一遍:
- * 端口在任一 scheme 下非空,即用户显式写了端口(与 core 的
- * canonicalAuthority 同口径,`:80` / `:443` 也算显式)。
- */
-function splitAuthority(authority: string): { hostname: string; port: string } | undefined {
+/** 承载服务的监听协议;core 用它归一 Host 的默认端口。 */
+type CarrierProtocol = 'http:' | 'https:'
+
+/** 按 special scheme 解析 `host[:port]`(core 同款入口)。 */
+function parseAuthority(authority: string, scheme: CarrierProtocol = 'http:'): URL | undefined {
   try {
-    const http = new URL(`http://${authority}`)
-    const https = new URL(`https://${authority}`)
-    return { hostname: http.hostname, port: http.port || https.port }
+    return new URL(`${scheme}//${authority}`)
   } catch {
     return undefined
   }
 }
 
 /**
+ * 条目的规范形式:写没写端口由两个 special scheme 的解析结果判定
+ * (`:80` / `:443` 也算显式;与 core 的 canonicalAuthority 同口径)。
+ */
+function canonicalAuthority(entry: string, entryUrl: URL): string | undefined {
+  try {
+    const port = entryUrl.port !== ''
+      ? entryUrl.port
+      : new URL(`${entryUrl.protocol === 'http:' ? 'https:' : 'http:'}//${entry}`).port
+    return port === '' ? entryUrl.hostname : `${entryUrl.hostname}:${port}`
+  } catch {
+    return undefined
+  }
+}
+
+/** core 只接受 bare `host[:port]` 条目;带 userinfo / 路径 / 空白等的值在加载期即被拒。 */
+function isCanonicalAuthority(entry: string): boolean {
+  const parsed = parseAuthority(entry)
+  return parsed !== undefined && canonicalAuthority(entry, parsed) === entry.toLowerCase()
+}
+
+/**
  * core `trustedHosts` 的匹配口径(见 dsh-client-connection 的 isTrustedApiRequest):
  * 带端口的条目精确匹配 `host:port`;无端口条目只比 hostname,匹配任意端口。
- * 两侧都经 WHATWG 归一化,大小写与默认端口不影响结论。
+ * Host 与条目都按**监听协议**归一,默认端口与大小写不影响结论。
  */
-function isTrustedAuthority(host: string, trustedHosts: readonly string[]): boolean {
-  const target = splitAuthority(host)
-  if (!target) return false
+function isTrustedAuthority(host: string, trustedHosts: readonly string[], protocol: CarrierProtocol): boolean {
+  const hostUrl = parseAuthority(host, protocol)
+  if (!hostUrl) return false
   return trustedHosts.some((entry) => {
-    const parsed = splitAuthority(entry)
-    if (!parsed) return false
-    return parsed.port
-      ? parsed.hostname === target.hostname && parsed.port === target.port
-      : parsed.hostname === target.hostname
+    const entryUrl = parseAuthority(entry, protocol)
+    if (!entryUrl) return false
+    const canonical = canonicalAuthority(entry, entryUrl)
+    if (canonical === undefined) return false
+    return canonical === entryUrl.hostname
+      ? entryUrl.hostname === hostUrl.hostname
+      : entryUrl.host === hostUrl.host
   })
+}
+
+/** core 的 Origin 同域判定:Host 按 Origin 的 scheme 归一,冗余默认端口不影响结论。 */
+function isSameAuthorityOrigin(origin: string, host: string): boolean {
+  let originUrl: URL
+  try {
+    originUrl = new URL(origin)
+  } catch {
+    return false
+  }
+  const scheme: CarrierProtocol | undefined = originUrl.protocol === 'https:'
+    ? 'https:'
+    : originUrl.protocol === 'http:' ? 'http:' : undefined
+  if (scheme === undefined) return false
+  const hostUrl = parseAuthority(host, scheme)
+  return hostUrl !== undefined && originUrl.host === hostUrl.host
 }
 
 /**
@@ -231,20 +265,19 @@ function isTrustedAuthority(host: string, trustedHosts: readonly string[]): bool
  * - 无 Origin 的请求(CLI / 服务端调用)放行:本插件的主要调用方是
  *   同源页面与命令行,前者 Origin 恒匹配,后者本就不带该头。
  * LAN 暴露(README 已声明)不受影响:直连 IP 访问时 Host=本机地址。
- * 放行 trustedHosts 不削弱 rebinding 防线:Origin===Host 的同域检查仍然
- * 在前,攻击者页面无法伪造目标域名的 Origin。
+ * 放行 trustedHosts 不削弱 rebinding 防线:Origin 同域检查仍然在前,
+ * 攻击者页面无法伪造目标域名的 Origin。
  */
-function assertTrustedOrigin(req: IncomingMessage, res: ServerResponse, trustedHosts: readonly string[]): boolean {
+function assertTrustedOrigin(
+  req: IncomingMessage,
+  res: ServerResponse,
+  trustedHosts: readonly string[],
+  protocol: CarrierProtocol,
+): boolean {
   const origin = req.headers.origin
   if (!origin) return true
   const host = req.headers.host
-  let originHost = ''
-  try {
-    originHost = new URL(origin).host
-  } catch {
-    originHost = ''
-  }
-  if (!host || originHost !== host) {
+  if (!host || !isSameAuthorityOrigin(origin, host)) {
     writeJson(res, 403, { ok: false, error: '已拒绝跨站请求(Origin 与 Host 不符)' })
     return false
   }
@@ -259,7 +292,7 @@ function assertTrustedOrigin(req: IncomingMessage, res: ServerResponse, trustedH
     const bindMatch = Boolean(
       sock?.localAddress && sock?.localPort && hostName === sock.localAddress && hostPort === String(sock.localPort),
     )
-    if (!bindMatch && !isTrustedAuthority(host, trustedHosts)) {
+    if (!bindMatch && !isTrustedAuthority(host, trustedHosts, protocol)) {
       writeJson(res, 403, { ok: false, error: '请求的 Host 与本机服务地址不符(可能的 DNS rebinding),已拒绝' })
       return false
     }
@@ -434,6 +467,8 @@ async function resolveRoute(
 
 /** HTTP 载体服务的最小依赖面(webServer / httpServer 两个名字共用同一形状)。 */
 interface WebRouteService {
+  /** webServer 提供的监听协议;旧宿主 / httpServer 没有该字段时按 http 处理(与 core 一致)。 */
+  protocol?: CarrierProtocol
   register(route: {
     kind: 'exact' | 'prefix'
     path: string
@@ -514,13 +549,27 @@ export function apply(ctx: Context, config: Config) {
   // `webStartup.trustedHosts`,core 的 /api 围栏据此放行。插件路由自带一套
   // Host 围栏,必须读同一份声明,否则用户已正确配置仍被 403(issue #22)。
   // 服务缺席(旧宿主 / 桌面端)保持空列表,行为与之前一致;webStartup 是不可变
-  // 值,读取后缓存即可。
+  // 值,读取后缓存即可。非法条目与 core 的加载期校验同口径:丢弃并告警
+  // (bare host[:port]、无 userinfo/路径/空白),不把可疑值当授权。
   let trustedHosts: readonly string[] = []
   ctx.inject(['webStartup'], (sctx) => {
     const startup = (sctx as unknown as { webStartup?: { trustedHosts?: unknown } }).webStartup
-    trustedHosts = Array.isArray(startup?.trustedHosts)
-      ? startup.trustedHosts.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '')
-      : []
+    const declared = Array.isArray(startup?.trustedHosts) ? startup.trustedHosts : []
+    const accepted: string[] = []
+    const rejected: string[] = []
+    for (const entry of declared) {
+      if (typeof entry !== 'string' || entry.trim() === '') continue
+      if (isCanonicalAuthority(entry)) accepted.push(entry)
+      else rejected.push(entry)
+    }
+    if (rejected.length > 0) {
+      console.warn(`[${name}] 忽略 core trustedHosts 中的非法条目(需为 bare host[:port]):${rejected.join(', ')}`)
+    }
+    trustedHosts = accepted
+    // 服务被撤销时同步复位,避免继续放行旧声明。
+    sctx.effect(() => () => {
+      trustedHosts = []
+    })
   })
 
   // 路由挂载状态。mounted 必须**同步**置位:webServer 与 httpServer 若同时存在
@@ -529,9 +578,12 @@ export function apply(ctx: Context, config: Config) {
   // 同时它随 effect 生命周期复位:服务 dispose→re-register 时 inject 回调再次
   // 触发,能重新挂载,而不是从此缺席到插件整体重载。
   let mounted = false
+  // 监听协议:core 用它归一 Host 的默认端口(:80/:443);webServer 缺席或旧宿主按 http。
+  let listenerProtocol: CarrierProtocol = 'http:'
   const mount = (server: WebRouteService | undefined) => {
     if (!server || mounted) return
     mounted = true
+    listenerProtocol = server.protocol === 'https:' ? 'https:' : 'http:'
     ctx.effect(() => {
       const disposeOptimize = server.register({ kind: 'exact', path: ROUTE_PATH, handler })
       const disposeTest = server.register({ kind: 'exact', path: TEST_ROUTE_PATH, handler: testHandler })
@@ -559,7 +611,7 @@ export function apply(ctx: Context, config: Config) {
         writeJson(res, 405, { ok: false, error: 'Method Not Allowed' })
         return
       }
-      if (!assertTrustedOrigin(req, res, trustedHosts)) return
+      if (!assertTrustedOrigin(req, res, trustedHosts, listenerProtocol)) return
       // 并发防线:在途优化已达上限时直接 429(每次调用都是真实计费调用)。
       // 计数在下方 try/finally 里配对释放,任何路径(含提前 return)都不会泄漏。
       if (inFlightOptimizes >= MAX_CONCURRENT_OPTIMIZES) {
@@ -773,7 +825,7 @@ export function apply(ctx: Context, config: Config) {
       writeJson(res, 405, { ok: false, error: 'Method Not Allowed' })
       return
     }
-    if (!assertTrustedOrigin(req, res, trustedHosts)) return
+    if (!assertTrustedOrigin(req, res, trustedHosts, listenerProtocol)) return
     const body = await readBodyOrReply(req, res)
     if (!body) return
     const cfg = current()

@@ -77,16 +77,17 @@ function doneOf(res) {
   return done
 }
 
-async function setup({ config = {}, llmOverrides = {}, trustedHosts } = {}) {
+async function setup({ config = {}, llmOverrides = {}, trustedHosts, serverProtocol } = {}) {
   const routes = {}
   let lastOptions = null
   const ctx = new Context()
-  ctx.provide('httpServer', {
-    register(r) {
-      routes[r.path] = r
-      return () => {}
-    },
-  })
+  const register = (r) => {
+    routes[r.path] = r
+    return () => {}
+  }
+  // 真实 webServer 暴露监听协议(https 时默认端口按 scheme 归一);旧宿主只有 httpServer。
+  if (serverProtocol !== undefined) ctx.provide('webServer', { protocol: serverProtocol, register })
+  else ctx.provide('httpServer', { register })
   // core 的 webStartup 服务(dsh-web-app/startup):--trusted-host 的落点。
   // 缺席时插件应退回空列表(旧宿主的既有行为)。
   if (trustedHosts !== undefined) ctx.provide('webStartup', { openBrowser: false, trustedHosts })
@@ -738,6 +739,63 @@ async function setup({ config = {}, llmOverrides = {}, trustedHosts } = {}) {
     host: 'dsh.nas.rockrock.top',
   })
   assert.equal(lowerHost.status, 200, 'trustedHost 的大小写不应影响匹配')
+
+  // 默认端口按监听协议归一(core 同口径):HTTPS 监听下 :443 条目与不带端口的 Host 等价
+  const tls = await setup({ trustedHosts: ['dsh.nas.rockrock.top:443'], serverProtocol: 'https:' })
+  const tlsDefault = await call(tls.handler, { text: 'x', provider: 'p', model: 'm' }, 'POST', {
+    origin: 'https://dsh.nas.rockrock.top',
+    host: 'dsh.nas.rockrock.top',
+  })
+  assert.equal(tlsDefault.status, 200, 'HTTPS 监听下 :443 条目应匹配不带端口的 Host')
+  // 同一份声明在 HTTP 监听下不匹配(core 也拒绝)::443 不是 http 的默认端口
+  const httpListener = await setup({ trustedHosts: ['dsh.nas.rockrock.top:443'] })
+  const httpDefault = await call(httpListener.handler, { text: 'x' }, 'POST', {
+    origin: 'https://dsh.nas.rockrock.top',
+    host: 'dsh.nas.rockrock.top',
+  })
+  assert.equal(httpDefault.status, 403, 'HTTP 监听下 :443 条目不得匹配无端口 Host(与 core 一致)')
+  const http80 = await setup({ trustedHosts: ['dsh.nas.rockrock.top:80'] })
+  const http80Match = await call(http80.handler, { text: 'x', provider: 'p', model: 'm' }, 'POST', {
+    origin: 'http://dsh.nas.rockrock.top',
+    host: 'dsh.nas.rockrock.top',
+  })
+  assert.equal(http80Match.status, 200, 'HTTP 监听下 :80 条目应匹配不带端口的 Host')
+
+  // Origin 同域按 Origin 的 scheme 归一:Host 带冗余 :443、Origin 不带端口仍同域
+  const redundantPort = await call(trusted.handler, { text: 'x', provider: 'p', model: 'm' }, 'POST', {
+    origin: 'https://dsh.nas.rockrock.top',
+    host: 'dsh.nas.rockrock.top:443',
+  })
+  assert.equal(redundantPort.status, 200, 'Host 的冗余默认端口不应让同域 Origin 被误判为跨站')
+
+  // 子域后缀混淆:声明域名是另一个 host 的后缀时不得放行
+  const suffix = await call(trusted.handler, { text: 'x' }, 'POST', {
+    origin: 'https://dsh.nas.rockrock.top.evil.example',
+    host: 'dsh.nas.rockrock.top.evil.example',
+  })
+  assert.equal(suffix.status, 403, '子域后缀混淆(trusted 作为前缀)必须拒绝')
+
+  // 非法条目与 core 加载期校验同口径:带 userinfo / 路径 / 悬空冒号的声明不产生授权
+  const invalid = await setup({ trustedHosts: ['user@dsh.nas.rockrock.top', 'dsh.nas.rockrock.top/path', 'dsh.nas.rockrock.top:'] })
+  const invalidHit = await call(invalid.handler, { text: 'x' }, 'POST', {
+    origin: 'https://dsh.nas.rockrock.top',
+    host: 'dsh.nas.rockrock.top',
+  })
+  assert.equal(invalidHit.status, 403, '非法 trustedHosts 条目不得放行任何 Host')
+
+  // 畸形声明(非数组 / 混入非字符串)不崩溃,合法条目仍生效
+  const malformed = await setup({ trustedHosts: 'not-an-array' })
+  const malformedHit = await call(malformed.handler, { text: 'x' }, 'POST', {
+    origin: 'https://dsh.nas.rockrock.top',
+    host: 'dsh.nas.rockrock.top',
+  })
+  assert.equal(malformedHit.status, 403, '非数组 trustedHosts 视同未声明')
+  const mixed = await setup({ trustedHosts: ['dsh.nas.rockrock.top', 42, null, ''] })
+  const mixedHit = await call(mixed.handler, { text: 'x', provider: 'p', model: 'm' }, 'POST', {
+    origin: 'https://dsh.nas.rockrock.top',
+    host: 'dsh.nas.rockrock.top',
+  })
+  assert.equal(mixedHit.status, 200, '混入非法值时合法条目仍应生效')
   console.log('✓ 19b trustedHosts 接入(反代+自定义域名)')
 }
 

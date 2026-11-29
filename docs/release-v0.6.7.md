@@ -10,7 +10,8 @@
 - **修复**:通过可选 `ctx.inject(['webStartup'])` 读取 core 的 `webStartup.trustedHosts`(即 `dsh --trusted-host` 的落点,与 `dsh-client-connection` 的 `/api` 围栏同源),Host 命中声明时放行:
   - 带端口条目(`host:port`)精确匹配该 authority;
   - 无端口条目(`host`)匹配任意端口;
-  - 两侧都经 WHATWG 归一化,大小写与默认端口不影响结论(与 core 的 `isTrustedApiRequest` 同口径)。
+  - Host 与条目都按**监听协议**归一(`webServer.protocol`),`:80` / `:443` 默认端口、大小写与冗余端口不影响结论;Origin 同域判定同样按 Origin 的 scheme 归一(与 core 的 `isTrustedApiRequest` / `isSameAuthorityOrigin` 同口径);
+  - 非 bare `host[:port]` 的声明条目(userinfo / 路径 / 悬空冒号等)丢弃并告警,与 core 的加载期校验一致。
 - **安全边界不变**:`Origin === Host` 的同域检查仍在最前,攻击者页面无法伪造目标域名的 Origin;未声明域名的伪造 Host(DNS rebinding)仍被 403。放行 trustedHosts 只是把「用户明确声明的反代 authority」纳入白名单,不改变跨站与 rebinding 的判定。
 - **兼容**:`webStartup` 服务缺席(旧宿主 / 无 Web 启动层的形态)时保持空列表,行为与之前完全一致;不新增配置项,升级无需改 profile。
 
@@ -25,13 +26,15 @@
 | `Host/Origin = dsh.nas.rockrock.top`(已声明) | **400**「提示词内容为空」——已通过围栏进入参数校验(修复前必然 403) |
 | `Host/Origin = evil.example`(未声明) | **403**「请求的 Host 与本机服务地址不符(可能的 DNS rebinding),已拒绝」 |
 | `Host = dsh.nas.rockrock.top`、`Origin = evil.example` | **403**「已拒绝跨站请求(Origin 与 Host 不符)」 |
-| 真实优化调用(同一 trusted Host) | **200 SSE,4.6s 成功产出优化稿**(`provider: magpie`、`wellFormed: true`、`truncated: false`) |
+| `Host = dsh.nas.rockrock.top:443`、`Origin` 不带端口(反代重写) | **400**「提示词内容为空」——Origin 同域按 scheme 归一,不再误判跨站 |
+| `Host/Origin = dsh.nas.rockrock.top.evil.example`(子域后缀混淆) | **403** |
+| 真实优化调用(同一 trusted Host) | **200 SSE,成功产出优化稿**(`provider: magpie`、`wellFormed: true`、`truncated: false`;初版 4.6s,默认端口归一修正后复测 47.9s,为模型侧延迟) |
 
 Host 启动日志:`[dsh-prompt-optimizer] loaded, POST /dsh-prompt-optimizer/optimize`。
 
 ### 静态 / 自动化
 
-- `smoke` 新增 `19b trustedHosts 接入(反代+自定义域名)`:声明域名放行、跨站 Origin 仍 403、未声明 Host 仍 403、端口精确/任意端口口径、大小写归一化、test-model 路由同规则。
+- `smoke` 新增 `19b trustedHosts 接入(反代+自定义域名)`:声明域名放行、跨站 Origin 仍 403、未声明 Host 仍 403、子域后缀混淆拒绝、端口精确/任意端口、默认端口按监听协议归一(HTTPS 监听 `:443` ≡ 无端口、HTTP 监听 `:80` ≡ 无端口、HTTP 监听 `:443` 不匹配)、Origin 冗余端口归一、非法条目丢弃、大小写归一化、test-model 路由同规则。
 - `npm run typecheck`:零错误
 - `npm run build`:成功
 - `npm test`:**5 套全绿**(smoke / prompt / controller / slot-guard / upstream-contract)
