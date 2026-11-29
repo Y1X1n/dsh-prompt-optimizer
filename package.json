@@ -1,6 +1,6 @@
 {
   "name": "@y1x1n/dsh-prompt-optimizer",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "description": "DeepSeek Harness 插件:在发送栏旁一键分析并优化提示词(复用当前会话模型)。适配 dsh 0.2.2-rc.5(含官方桌面端)",
   "license": "MIT",
   "type": "module",

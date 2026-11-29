@@ -187,16 +187,54 @@ function writeJson(res: import('node:http').ServerResponse, status: number, body
 }
 
 /**
+ * 把 `host[:port]` authority 拆成 hostname 与显式端口。
+ *
+ * WHATWG 会按 scheme 剥离默认端口,所以两个 special scheme 各解析一遍:
+ * 端口在任一 scheme 下非空,即用户显式写了端口(与 core 的
+ * canonicalAuthority 同口径,`:80` / `:443` 也算显式)。
+ */
+function splitAuthority(authority: string): { hostname: string; port: string } | undefined {
+  try {
+    const http = new URL(`http://${authority}`)
+    const https = new URL(`https://${authority}`)
+    return { hostname: http.hostname, port: http.port || https.port }
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * core `trustedHosts` 的匹配口径(见 dsh-client-connection 的 isTrustedApiRequest):
+ * 带端口的条目精确匹配 `host:port`;无端口条目只比 hostname,匹配任意端口。
+ * 两侧都经 WHATWG 归一化,大小写与默认端口不影响结论。
+ */
+function isTrustedAuthority(host: string, trustedHosts: readonly string[]): boolean {
+  const target = splitAuthority(host)
+  if (!target) return false
+  return trustedHosts.some((entry) => {
+    const parsed = splitAuthority(entry)
+    if (!parsed) return false
+    return parsed.port
+      ? parsed.hostname === target.hostname && parsed.port === target.port
+      : parsed.hostname === target.hostname
+  })
+}
+
+/**
  * 浏览器来源围栏(本机服务的 CSRF / DNS rebinding 防线):
  * - 浏览器发出的 POST 必带 Origin 头:其 authority 必须与 Host 头一致,
  *   否则拒绝——恶意网页的跨站 text/plain POST(免预检)在此被挡下;
- * - Host 头必须是回环地址,或与本次连接的实际本地地址:端口一致——
- *   DNS rebinding 会伪造 Host=攻击域名,在此被挡下;
+ * - Host 头必须是回环地址、与本次连接的实际本地地址:端口一致,或命中
+ *   core 声明的 `trustedHosts`(dsh 的 `--trusted-host`)——DNS rebinding
+ *   会伪造 Host=攻击域名,而反代+自定义域名部署需要放行用户明确声明过的
+ *   authority(issue #22);
  * - 无 Origin 的请求(CLI / 服务端调用)放行:本插件的主要调用方是
  *   同源页面与命令行,前者 Origin 恒匹配,后者本就不带该头。
  * LAN 暴露(README 已声明)不受影响:直连 IP 访问时 Host=本机地址。
+ * 放行 trustedHosts 不削弱 rebinding 防线:Origin===Host 的同域检查仍然
+ * 在前,攻击者页面无法伪造目标域名的 Origin。
  */
-function assertTrustedOrigin(req: IncomingMessage, res: ServerResponse): boolean {
+function assertTrustedOrigin(req: IncomingMessage, res: ServerResponse, trustedHosts: readonly string[]): boolean {
   const origin = req.headers.origin
   if (!origin) return true
   const host = req.headers.host
@@ -214,10 +252,14 @@ function assertTrustedOrigin(req: IncomingMessage, res: ServerResponse): boolean
   const hostPort = /:(\d+)$/.exec(host)?.[1] ?? '80'
   const loopback = hostName === 'localhost' || hostName === '127.0.0.1' || hostName === '[::1]' || hostName === '::1'
   if (!loopback) {
-    // Host 不是回环时,必须恰好等于本次连接的本地地址:端口(直连 IP 的 LAN 访问);
-    // 拿不到 socket 信息或对不上都拒绝(fail-closed,防 rebinding 伪造 Host)。
+    // Host 不是回环时,必须恰好等于本次连接的本地地址:端口(直连 IP 的 LAN
+    // 访问),或命中 core 声明的 trustedHosts(反代+自定义域名);都拿不到/对不
+    // 上就拒绝(fail-closed,防 rebinding 伪造 Host)。
     const sock = (req as { socket?: { localAddress?: string; localPort?: number } }).socket
-    if (!(sock?.localAddress && sock?.localPort && hostName === sock.localAddress && hostPort === String(sock.localPort))) {
+    const bindMatch = Boolean(
+      sock?.localAddress && sock?.localPort && hostName === sock.localAddress && hostPort === String(sock.localPort),
+    )
+    if (!bindMatch && !isTrustedAuthority(host, trustedHosts)) {
       writeJson(res, 403, { ok: false, error: '请求的 Host 与本机服务地址不符(可能的 DNS rebinding),已拒绝' })
       return false
     }
@@ -468,6 +510,19 @@ export function apply(ctx: Context, config: Config) {
   // 启动即对初始配置做一次非法枚举告警;请求期配置可能被实时改写,handler 内还会复查。
   warnUnknownEnumConfig(warnedConfigValues, current())
 
+  // 反代/自定义域名部署:dsh 的 `--trusted-host` 进入 core 的
+  // `webStartup.trustedHosts`,core 的 /api 围栏据此放行。插件路由自带一套
+  // Host 围栏,必须读同一份声明,否则用户已正确配置仍被 403(issue #22)。
+  // 服务缺席(旧宿主 / 桌面端)保持空列表,行为与之前一致;webStartup 是不可变
+  // 值,读取后缓存即可。
+  let trustedHosts: readonly string[] = []
+  ctx.inject(['webStartup'], (sctx) => {
+    const startup = (sctx as unknown as { webStartup?: { trustedHosts?: unknown } }).webStartup
+    trustedHosts = Array.isArray(startup?.trustedHosts)
+      ? startup.trustedHosts.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '')
+      : []
+  })
+
   // 路由挂载状态。mounted 必须**同步**置位:webServer 与 httpServer 若同时存在
   // (哪怕是两个不同对象),两个 inject 回调都会触发,只有同步标志能挡住第二次
   // 注册——按对象身份比较会漏挡,导致路由被注册两遍。
@@ -504,7 +559,7 @@ export function apply(ctx: Context, config: Config) {
         writeJson(res, 405, { ok: false, error: 'Method Not Allowed' })
         return
       }
-      if (!assertTrustedOrigin(req, res)) return
+      if (!assertTrustedOrigin(req, res, trustedHosts)) return
       // 并发防线:在途优化已达上限时直接 429(每次调用都是真实计费调用)。
       // 计数在下方 try/finally 里配对释放,任何路径(含提前 return)都不会泄漏。
       if (inFlightOptimizes >= MAX_CONCURRENT_OPTIMIZES) {
@@ -718,7 +773,7 @@ export function apply(ctx: Context, config: Config) {
       writeJson(res, 405, { ok: false, error: 'Method Not Allowed' })
       return
     }
-    if (!assertTrustedOrigin(req, res)) return
+    if (!assertTrustedOrigin(req, res, trustedHosts)) return
     const body = await readBodyOrReply(req, res)
     if (!body) return
     const cfg = current()

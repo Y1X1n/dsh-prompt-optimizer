@@ -77,7 +77,7 @@ function doneOf(res) {
   return done
 }
 
-async function setup({ config = {}, llmOverrides = {} } = {}) {
+async function setup({ config = {}, llmOverrides = {}, trustedHosts } = {}) {
   const routes = {}
   let lastOptions = null
   const ctx = new Context()
@@ -87,6 +87,9 @@ async function setup({ config = {}, llmOverrides = {} } = {}) {
       return () => {}
     },
   })
+  // core 的 webStartup 服务(dsh-web-app/startup):--trusted-host 的落点。
+  // 缺席时插件应退回空列表(旧宿主的既有行为)。
+  if (trustedHosts !== undefined) ctx.provide('webStartup', { openBrowser: false, trustedHosts })
   ctx.provide('llm', {
     async *stream(options) {
       lastOptions = options
@@ -670,6 +673,72 @@ async function setup({ config = {}, llmOverrides = {} } = {}) {
   const testCsrf = await call(testHandler, {}, 'POST', { origin: 'https://evil.example', host: '127.0.0.1:3080' })
   assert.equal(testCsrf.status, 403, 'test-model 同样拒绝跨站请求')
   console.log('✓ 19 来源围栏(CSRF / rebinding)')
+}
+
+// 19b. 反代+自定义域名(issue #22):core 的 --trusted-host 进入
+//      webStartup.trustedHosts 后,Host 围栏必须放行同一份声明;
+//      Origin===Host 的同域检查与未声明域名的拒绝保持不变
+{
+  const trusted = await setup({ trustedHosts: ['dsh.nas.rockrock.top'] })
+  // 合法的反代请求:Host 是公网域名,socket 本地地址对不上也应放行
+  const proxied = await call(trusted.handler, { text: 'x', provider: 'p', model: 'm' }, 'POST', {
+    origin: 'https://dsh.nas.rockrock.top',
+    host: 'dsh.nas.rockrock.top',
+  })
+  assert.equal(proxied.status, 200, '已声明的 trustedHost 必须放行(修复前必然 403)')
+  // 跨站 Origin 仍被拒:Origin===Host 的检查不变
+  const crossSite = await call(trusted.handler, { text: 'x' }, 'POST', {
+    origin: 'https://evil.example',
+    host: 'dsh.nas.rockrock.top',
+  })
+  assert.equal(crossSite.status, 403, 'trustedHost 不得绕过跨站 Origin 检查')
+  // 未声明的伪 Host(rebinding)仍被拒
+  const rebind = await call(trusted.handler, { text: 'x' }, 'POST', {
+    origin: 'https://evil.example',
+    host: 'evil.example',
+  })
+  assert.equal(rebind.status, 403, '未声明的 Host 仍按 rebinding 拒绝')
+  // 拒绝声明之外的另一个域名
+  const other = await call(trusted.handler, { text: 'x' }, 'POST', {
+    origin: 'https://other.example',
+    host: 'other.example',
+  })
+  assert.equal(other.status, 403, '未在 trustedHosts 中的域名不得放行')
+  // 探活路由使用同一份声明
+  const testRes = await call(trusted.testHandler, {}, 'POST', {
+    origin: 'https://dsh.nas.rockrock.top',
+    host: 'dsh.nas.rockrock.top',
+  })
+  assert.equal(testRes.status, 200, 'test-model 同样放行 trustedHost')
+  assert.equal(JSON.parse(testRes.body).ok, true)
+
+  // 端口口径与 core 一致:带端口条目精确匹配,无端口条目匹配任意端口
+  const portless = await setup({ trustedHosts: ['dsh.nas.rockrock.top'] })
+  const anyPort = await call(portless.handler, { text: 'x', provider: 'p', model: 'm' }, 'POST', {
+    origin: 'http://dsh.nas.rockrock.top:8443',
+    host: 'dsh.nas.rockrock.top:8443',
+  })
+  assert.equal(anyPort.status, 200, '无端口 trustedHost 应匹配任意端口')
+  const exact = await setup({ trustedHosts: ['dsh.nas.rockrock.top:8443'] })
+  const wrongPort = await call(exact.handler, { text: 'x' }, 'POST', {
+    origin: 'http://dsh.nas.rockrock.top:3080',
+    host: 'dsh.nas.rockrock.top:3080',
+  })
+  assert.equal(wrongPort.status, 403, '带端口条目必须精确匹配端口')
+  const rightPort = await call(exact.handler, { text: 'x', provider: 'p', model: 'm' }, 'POST', {
+    origin: 'http://dsh.nas.rockrock.top:8443',
+    host: 'dsh.nas.rockrock.top:8443',
+  })
+  assert.equal(rightPort.status, 200, '带端口条目命中时放行(反代常保留端口)')
+
+  // 大小写按 WHATWG 归一化,不影响信任判定
+  const upper = await setup({ trustedHosts: ['DSH.NAS.rockrock.top'] })
+  const lowerHost = await call(upper.handler, { text: 'x', provider: 'p', model: 'm' }, 'POST', {
+    origin: 'https://dsh.nas.rockrock.top',
+    host: 'dsh.nas.rockrock.top',
+  })
+  assert.equal(lowerHost.status, 200, 'trustedHost 的大小写不应影响匹配')
+  console.log('✓ 19b trustedHosts 接入(反代+自定义域名)')
 }
 
 // 20. 回归:非对象 JSON 体(尤其 `null`)必须被拒绝并应答——旧实现在
