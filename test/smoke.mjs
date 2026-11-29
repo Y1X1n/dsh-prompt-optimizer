@@ -669,6 +669,24 @@ async function setup({ config = {}, llmOverrides = {}, trustedHosts, serverProto
     host: '127.0.0.1:3080',
   })
   assert.equal(same.status, 200, '同源调用应放行')
+  // 回环按 core 口径:127/8 全段与大小写不敏感
+  const loopback8 = await call(handler, { text: 'x', provider: 'p', model: 'm' }, 'POST', {
+    origin: 'http://127.0.0.2:3080',
+    host: '127.0.0.2:3080',
+  })
+  assert.equal(loopback8.status, 200, '127/8 内的回环地址应放行')
+  const upperLocal = await call(handler, { text: 'x', provider: 'p', model: 'm' }, 'POST', {
+    origin: 'http://LOCALHOST:3080',
+    host: 'LOCALHOST:3080',
+  })
+  assert.equal(upperLocal.status, 200, '回环判定应大小写不敏感')
+  // Sec-Fetch-Site: cross-site 即使 Origin/Host 同域也拒绝(core 同规则)
+  const marked = await call(handler, { text: 'x' }, 'POST', {
+    origin: 'http://127.0.0.1:3080',
+    host: '127.0.0.1:3080',
+    'sec-fetch-site': 'cross-site',
+  })
+  assert.equal(marked.status, 403, 'cross-site 标记必须拒绝')
   // 探活路由同样受围栏保护
   const { testHandler } = await setup()
   const testCsrf = await call(testHandler, {}, 'POST', { origin: 'https://evil.example', host: '127.0.0.1:3080' })

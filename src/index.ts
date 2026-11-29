@@ -254,6 +254,14 @@ function isSameAuthorityOrigin(origin: string, host: string): boolean {
   return hostUrl !== undefined && originUrl.host === hostUrl.host
 }
 
+/** core 的回环判定:localhost / ::1,以及 127/8 全部地址(大小写不敏感)。 */
+function isLoopbackHostname(hostname: string): boolean {
+  const name = hostname.toLowerCase()
+  if (name === 'localhost' || name === '[::1]' || name === '::1') return true
+  const quad = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(name)
+  return quad !== null && quad.slice(1).every((part) => Number(part) <= 255)
+}
+
 /**
  * 浏览器来源围栏(本机服务的 CSRF / DNS rebinding 防线):
  * - 浏览器发出的 POST 必带 Origin 头:其 authority 必须与 Host 头一致,
@@ -262,6 +270,8 @@ function isSameAuthorityOrigin(origin: string, host: string): boolean {
  *   core 声明的 `trustedHosts`(dsh 的 `--trusted-host`)——DNS rebinding
  *   会伪造 Host=攻击域名,而反代+自定义域名部署需要放行用户明确声明过的
  *   authority(issue #22);
+ * - `Sec-Fetch-Site: cross-site` 一律拒绝(core 同规则;Origin 被中间层
+ *   剥离时它仍是跨站标记);
  * - 无 Origin 的请求(CLI / 服务端调用)放行:本插件的主要调用方是
  *   同源页面与命令行,前者 Origin 恒匹配,后者本就不带该头。
  * LAN 暴露(README 已声明)不受影响:直连 IP 访问时 Host=本机地址。
@@ -274,6 +284,10 @@ function assertTrustedOrigin(
   trustedHosts: readonly string[],
   protocol: CarrierProtocol,
 ): boolean {
+  if (req.headers['sec-fetch-site'] === 'cross-site') {
+    writeJson(res, 403, { ok: false, error: '已拒绝跨站请求(Sec-Fetch-Site: cross-site)' })
+    return false
+  }
   const origin = req.headers.origin
   if (!origin) return true
   const host = req.headers.host
@@ -282,9 +296,8 @@ function assertTrustedOrigin(
     return false
   }
   const hostName = host.replace(/:\d+$/, '')
-  const hostPort = /:(\d+)$/.exec(host)?.[1] ?? '80'
-  const loopback = hostName === 'localhost' || hostName === '127.0.0.1' || hostName === '[::1]' || hostName === '::1'
-  if (!loopback) {
+  const hostPort = /:(\d+)$/.exec(host)?.[1] ?? (protocol === 'https:' ? '443' : '80')
+  if (!isLoopbackHostname(hostName)) {
     // Host 不是回环时,必须恰好等于本次连接的本地地址:端口(直连 IP 的 LAN
     // 访问),或命中 core 声明的 trustedHosts(反代+自定义域名);都拿不到/对不
     // 上就拒绝(fail-closed,防 rebinding 伪造 Host)。
@@ -583,7 +596,8 @@ export function apply(ctx: Context, config: Config) {
   const mount = (server: WebRouteService | undefined) => {
     if (!server || mounted) return
     mounted = true
-    listenerProtocol = server.protocol === 'https:' ? 'https:' : 'http:'
+    // 协议以 webServer 的声明为准;旧 httpServer 没有该字段,保持既有值。
+    if (server.protocol !== undefined) listenerProtocol = server.protocol === 'https:' ? 'https:' : 'http:'
     ctx.effect(() => {
       const disposeOptimize = server.register({ kind: 'exact', path: ROUTE_PATH, handler })
       const disposeTest = server.register({ kind: 'exact', path: TEST_ROUTE_PATH, handler: testHandler })
@@ -595,7 +609,12 @@ export function apply(ctx: Context, config: Config) {
       }
     })
   }
-  ctx.inject(['webServer'], (sctx) => mount((sctx as unknown as { webServer?: WebRouteService }).webServer))
+  ctx.inject(['webServer'], (sctx) => {
+    const server = (sctx as unknown as { webServer?: WebRouteService }).webServer
+    // 即使路由已由 httpServer 先挂载,webServer 的协议声明仍以它为准(core 同源)。
+    if (server?.protocol !== undefined) listenerProtocol = server.protocol === 'https:' ? 'https:' : 'http:'
+    mount(server)
+  })
   ctx.inject(['httpServer'], (sctx) => mount((sctx as unknown as { httpServer?: WebRouteService }).httpServer))
   ctx.effect(() => {
     const timer = setTimeout(() => {

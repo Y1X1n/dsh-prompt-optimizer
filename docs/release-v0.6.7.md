@@ -14,6 +14,7 @@
   - 非 bare `host[:port]` 的声明条目(userinfo / 路径 / 悬空冒号等)丢弃并告警,与 core 的加载期校验一致。
 - **安全边界不变**:`Origin === Host` 的同域检查仍在最前,攻击者页面无法伪造目标域名的 Origin;未声明域名的伪造 Host(DNS rebinding)仍被 403。放行 trustedHosts 只是把「用户明确声明的反代 authority」纳入白名单,不改变跨站与 rebinding 的判定。
 - **兼容**:`webStartup` 服务缺席(旧宿主 / 无 Web 启动层的形态)时保持空列表,行为与之前完全一致;不新增配置项,升级无需改 profile。
+- **注意**:`--trusted-host` 只是让来源围栏承认该 authority,不是访问鉴权——能访问该域名的客户端都能调用优化路由并消耗模型额度(插件路由不走 core `/api` 的浏览器会话鉴权)。公网部署请在反代层补认证与限流。
 
 ## 验证
 
@@ -28,7 +29,7 @@
 | `Host = dsh.nas.rockrock.top`、`Origin = evil.example` | **403**「已拒绝跨站请求(Origin 与 Host 不符)」 |
 | `Host = dsh.nas.rockrock.top:443`、`Origin` 不带端口(反代重写) | **400**「提示词内容为空」——Origin 同域按 scheme 归一,不再误判跨站 |
 | `Host/Origin = dsh.nas.rockrock.top.evil.example`(子域后缀混淆) | **403** |
-| 真实优化调用(同一 trusted Host) | **200 SSE,成功产出优化稿**(`provider: magpie`、`wellFormed: true`、`truncated: false`;初版 4.6s,默认端口归一修正后复测 47.9s,为模型侧延迟) |
+| 真实优化调用(同一 trusted Host) | **200 SSE,成功产出优化稿**(`provider: magpie`、`wellFormed: true`、`truncated: false`;4.6s / 47.9s,终版复测 2.5s,差异来自模型侧延迟) |
 
 Host 启动日志:`[dsh-prompt-optimizer] loaded, POST /dsh-prompt-optimizer/optimize`。
 
