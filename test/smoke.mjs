@@ -26,7 +26,7 @@ function makeReq(body, method = 'POST', headers) {
 }
 
 /** 调用插件注册的 handler 并收集响应。raw 为字符串时按原样发送(用于畸形 JSON 用例);headers 供来源围栏用例透传。 */
-async function call(handler, body, method, headers) {
+async function call(handler, body, method, headers, peer) {
   const res = {
     status: 0,
     headers: {},
@@ -52,7 +52,7 @@ async function call(handler, body, method, headers) {
     typeof body === 'string'
       ? Object.assign(Readable.from([body]), { method: method ?? 'POST', headers: headers ?? {} })
       : makeReq(body, method, headers)
-  await handler(req, res)
+  await handler(req, res, peer)
   return res
 }
 
@@ -77,7 +77,7 @@ function doneOf(res) {
   return done
 }
 
-async function setup({ config = {}, llmOverrides = {}, trustedHosts, serverProtocol } = {}) {
+async function setup({ config = {}, llmOverrides = {}, trustedHosts, serverProtocol, defaultModel } = {}) {
   const routes = {}
   let lastOptions = null
   const ctx = new Context()
@@ -91,6 +91,7 @@ async function setup({ config = {}, llmOverrides = {}, trustedHosts, serverProto
   // core 的 webStartup 服务(dsh-web-app/startup):--trusted-host 的落点。
   // 缺席时插件应退回空列表(旧宿主的既有行为)。
   if (trustedHosts !== undefined) ctx.provide('webStartup', { openBrowser: false, trustedHosts })
+  if (defaultModel) ctx.provide('agentDefaultModel', { currentSelection: defaultModel })
   ctx.provide('llm', {
     async *stream(options) {
       lastOptions = options
@@ -106,12 +107,28 @@ async function setup({ config = {}, llmOverrides = {}, trustedHosts, serverProto
   await ctx.plugin(plugin, config)
   assert.ok(routes['/dsh-prompt-optimizer/optimize'], '插件应注册优化路由')
   assert.ok(routes['/dsh-prompt-optimizer/test-model'], '插件应注册测试路由')
+  for (const route of Object.values(routes)) assert.equal(route.auth, 'required')
   return {
     ctx,
     handler: routes['/dsh-prompt-optimizer/optimize'].handler,
     testHandler: routes['/dsh-prompt-optimizer/test-model'].handler,
     getOptions: () => lastOptions,
   }
+}
+
+// 0.3 的 WebServer 传入已认证的 peer。非 owner 不得使用宿主模型额度。
+{
+  const { handler, testHandler, getOptions } = await setup({ serverProtocol: 'http:' })
+  for (const run of [handler, testHandler]) {
+    const res = await call(run, { text: '只读访客' }, 'POST', {}, { principal: { kind: 'viewer' } })
+    assert.equal(res.status, 403)
+  }
+  assert.equal(getOptions(), null)
+  for (const run of [handler, testHandler]) {
+    const res = await call(run, { text: '本人请求' }, 'POST', {}, { principal: { kind: 'owner' } })
+    assert.equal(res.status, 200)
+  }
+  console.log('✓ 0.3 优化与探活都要求鉴权，拒绝非 owner')
 }
 
 // 1. 正常路径:分析 + 优化结果按标记解析
@@ -126,6 +143,25 @@ async function setup({ config = {}, llmOverrides = {}, trustedHosts, serverProto
   assert.equal(data.provider, 'session-p')
   assert.equal(data.model, 'session-m')
   console.log('✓ 1 正常路径')
+}
+
+// 首个提供方没有凭据时，设置页探活与无会话选择的优化都应使用宿主默认路由。
+{
+  let model = 'a'
+  const opts = {
+    defaultModel: () => ({ provider: 'local', model }),
+    llmOverrides: { listProviders: () => [{ id: 'empty' }], listModels: async () => [] },
+  }
+  const { handler, testHandler } = await setup(opts)
+  const probe = JSON.parse((await call(testHandler, {})).body)
+  assert.equal(probe.provider, 'local')
+  assert.equal(probe.model, 'a')
+  model = 'b'
+  assert.equal(doneOf(await call(handler, { text: '无会话选择' })).model, 'b')
+  assert.equal(doneOf(await call(handler, { text: '会话优先', provider: 'p', model: 'c' })).model, 'c')
+  const pinned = await setup({ ...opts, config: { model: 'p/d' } })
+  assert.equal(JSON.parse((await call(pinned.testHandler, {})).body).model, 'd')
+  console.log('✓ 1a 实时读取宿主默认模型，保留固定模型与会话选择优先级')
 }
 
 // 1b. 会话标注:客户端携带的 sessionId 原样标注到 llm 调用(opencode 等提供方

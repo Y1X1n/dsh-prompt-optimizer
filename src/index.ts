@@ -443,11 +443,11 @@ async function resolveLowestEffort(
 const EFFORT_CACHE_TTL = 10 * 60 * 1000
 
 /**
- * 模型路由解析:设置里固定的 'provider/model' → 请求方会话当前选择 → 第一个可用路由。
+ * 模型路由解析:插件固定模型 → 会话当前选择 → 宿主默认模型 → 旧版首个提供方。
  * 空字符串视为未设置;provider 路由键不含 '/',模型 id 可以含。无可用路由时返回 undefined。
  */
 async function resolveRoute(
-  llm: Context['llm'],
+  ctx: Context,
   pinnedModel: string | undefined,
   bodyProvider: string | undefined,
   bodyModel: string | undefined,
@@ -464,7 +464,17 @@ async function resolveRoute(
   }
   provider ??= bodyProvider
   model ??= bodyModel
+  // 设置页探活没有会话。与 models/catalog 一样，实时读取宿主默认选择。
+  // 首个已注册的提供方可能尚未登录，listModels 为空。
+  if (!provider && !model) {
+    const defaults = ctx.get('agentDefaultModel') as {
+      currentSelection?(): { provider: string; model: string }
+    } | undefined
+    const selected = defaults?.currentSelection?.()
+    if (selected?.provider && selected.model) return { provider: selected.provider, model: selected.model }
+  }
   if (!provider || !model) {
+    const llm = ctx.llm
     const first = llm.listProviders()[0]
     if (!provider && first) provider = first.id
     if (provider && !model) {
@@ -478,6 +488,11 @@ async function resolveRoute(
   return provider && model ? { provider, model } : undefined
 }
 
+/** 0.3 的 WebServer 在通过来源与登录校验后传入 PeerScope。旧宿主只传 req/res。 */
+interface WebPeer {
+  readonly principal: { readonly kind: string }
+}
+
 /** HTTP 载体服务的最小依赖面(webServer / httpServer 两个名字共用同一形状)。 */
 interface WebRouteService {
   /** webServer 提供的监听协议;旧宿主 / httpServer 没有该字段时按 http 处理(与 core 一致)。 */
@@ -485,7 +500,8 @@ interface WebRouteService {
   register(route: {
     kind: 'exact' | 'prefix'
     path: string
-    handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
+    auth: 'required'
+    handler: (req: IncomingMessage, res: ServerResponse, peer?: WebPeer) => void | Promise<void>
   }): () => void
 }
 
@@ -599,8 +615,20 @@ export function apply(ctx: Context, config: Config) {
     // 协议以 webServer 的声明为准;旧 httpServer 没有该字段,保持既有值。
     if (server.protocol !== undefined) listenerProtocol = server.protocol === 'https:' ? 'https:' : 'http:'
     ctx.effect(() => {
-      const disposeOptimize = server.register({ kind: 'exact', path: ROUTE_PATH, handler })
-      const disposeTest = server.register({ kind: 'exact', path: TEST_ROUTE_PATH, handler: testHandler })
+      // 两条路由都会使用宿主的模型额度。0.3 由 WebServer 验证登录，
+      // 已认证的非 owner 也不能代用额度。旧宿主仍执行原有来源校验。
+      const register = (path: string, run: typeof handler) => server.register({
+        kind: 'exact', path, auth: 'required',
+        handler(req, res, peer) {
+          if (peer !== undefined && peer.principal.kind !== 'owner') {
+            writeJson(res, 403, { ok: false, error: '只有宿主所有者可以调用提示词优化' })
+            return
+          }
+          return run(req, res)
+        },
+      })
+      const disposeOptimize = register(ROUTE_PATH, handler)
+      const disposeTest = register(TEST_ROUTE_PATH, testHandler)
       console.log(`[${name}] loaded, POST ${ROUTE_PATH}`)
       return () => {
         mounted = false
@@ -675,11 +703,11 @@ export function apply(ctx: Context, config: Config) {
         warnUnknownEnumConfig(warnedConfigValues, cfg)
         const language: OutputLanguage = cfg.language === 'en' ? 'en' : 'zh'
         const mode: OptimizerMode = cfg.mode === 'fast' ? 'fast' : 'full'
-        const route = await resolveRoute(ctx.llm, cfg.model, asOptionalString(body.provider), asOptionalString(body.model))
+        const route = await resolveRoute(ctx, cfg.model, asOptionalString(body.provider), asOptionalString(body.model))
         if (!route) {
           writeJson(res, 409, {
             ok: false,
-            error: '未找到可用模型:请先在 设置 → 模型 中配置提供方,或在 设置的插件页「提示词优化」 中固定一个模型',
+            error: '未找到可用模型，请先在「设置 → 模型」中配置提供方，或在提示词优化插件中固定模型',
           })
           return
         }
@@ -848,11 +876,11 @@ export function apply(ctx: Context, config: Config) {
     const body = await readBodyOrReply(req, res)
     if (!body) return
     const cfg = current()
-    const route = await resolveRoute(ctx.llm, cfg.model, asOptionalString(body.provider), asOptionalString(body.model))
+    const route = await resolveRoute(ctx, cfg.model, asOptionalString(body.provider), asOptionalString(body.model))
     if (!route) {
       writeJson(res, 409, {
         ok: false,
-        error: '未找到可用模型:请先在 设置 → 模型 中配置提供方,或在 设置的插件页「提示词优化」 中固定一个模型',
+        error: '未找到可用模型，请先在「设置 → 模型」中配置提供方，或在提示词优化插件中固定模型',
       })
       return
     }

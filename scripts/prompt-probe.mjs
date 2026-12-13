@@ -1,13 +1,23 @@
-// 提示词质量实证基线:对运行中的服务发真实优化请求(路由已恢复可用)。
-const BASE = 'http://127.0.0.1:3080/dsh-prompt-optimizer/optimize'
+// 0.3 Web 需要登录。用本次启动的入口换取同源会话，仅保存在内存中。
+const entry = new URL(process.env.PROBE_WEB_URL || 'http://127.0.0.1:3080/')
+const BASE = new URL('dsh-prompt-optimizer/optimize', entry)
+const headers = { 'content-type': 'application/json' }
+if (entry.searchParams.has('token')) {
+  const login = await fetch(entry, { redirect: 'manual' })
+  if (login.status !== 303) throw new Error(`DSH 登录失败 (HTTP ${login.status})`)
+  headers.cookie = login.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ')
+  if (!headers.cookie) throw new Error('DSH 登录未返回会话 Cookie')
+}
 
 async function optimize(body) {
   const started = Date.now()
   const res = await fetch(BASE, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers,
+    redirect: 'error',
     body: JSON.stringify(body),
   })
+  if (res.status === 401) throw new Error('请将 dsh web 输出的本次登录地址放入环境变量 PROBE_WEB_URL')
   if (!res.ok || !(res.headers.get('content-type') || '').includes('text/event-stream')) {
     return { error: `HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`, ms: Date.now() - started }
   }
@@ -87,8 +97,7 @@ function show(label, r) {
 }
 
 const only = process.argv[2] ? Number(process.argv[2]) : null
-// 显式指定路由:探针不经过客户端会话查询,Host 固定模型为空时会回落「第一个可用提供方」,
-// 未必是你想测的那条;环境变量 PROBE_ROUTE=provider/model 可指定,缺省跟随目录第一个。
+// 探针没有会话。未固定模型时使用 PROBE_ROUTE 或宿主默认模型。
 const routeEnv = process.env.PROBE_ROUTE
 const ROUTE = routeEnv
   ? (() => {

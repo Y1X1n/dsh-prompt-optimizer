@@ -6,7 +6,7 @@
 
 请先确认：
 
-- Node.js 20 或更高版本
+- CI 使用 Node.js 24.22.3。运行 DSH 0.3.0-rc.1 的 npm CLI 需要 `^24.22.3 || >=26.13.1`。
 - 已安装可运行的 `dsh` 环境（如果需要做真实端到端验证）
 - 熟悉 TypeScript、React 或 Node.js 中至少一个方向
 
@@ -19,14 +19,14 @@ npm run typecheck
 npm test
 ```
 
-`npm install` 和 `npm test` 会使用 `prepare` 脚本构建 `lib/`。`lib/` 是构建产物，不要手动编辑；源码改动应放在 `src/` 或 `test/`。
+`npm install` 会通过 `prepare` 构建 `lib/`。修改源码后请先运行 `npm run build`，再运行 `npm test`。请直接修改 `src/` 或 `test/` 中的源码。
 
 如果需要验证真实 Harness 环境：
 
 ```sh
 npm run build
 npm pack
-dsh plugin --profile web add ./dsh-prompt-optimizer-<version>.tgz
+dsh plugin --profile web add ./y1x1n-dsh-prompt-optimizer-<version>.tgz
 ```
 
 安装后重启 `dsh web` 并刷新 Web UI。Host 和 Client 必须使用同一版本。

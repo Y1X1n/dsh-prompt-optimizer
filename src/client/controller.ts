@@ -34,7 +34,8 @@ export interface OptimizerState {
   applied: { backup: string; text: string } | null
 }
 
-const ROUTE = '/dsh-prompt-optimizer/optimize'
+// 与 DSH 的 RPC 相同，使用相对路径保留 --public-url 的反代前缀。
+const ROUTE = 'dsh-prompt-optimizer/optimize'
 
 const INITIAL: OptimizerState = { open: false, status: 'idle', error: null, result: null, live: null, last: null, applied: null }
 

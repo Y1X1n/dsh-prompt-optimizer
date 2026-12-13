@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // 类型级引入,激活 'conversation.input.dock' 的 SlotMap 合并声明。
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { SparkleIcon } from './SparkleIcon.js'
@@ -168,12 +168,12 @@ export function createResultDock(controller: OptimizerController) {
     const p = props as ResultDockProps & {
       useInput?: (selector: (s: unknown) => unknown) => unknown
       useSession?: (selector: (s: unknown) => unknown) => unknown
-      input?: { draft?: string; phase?: string }
+      input?: { draft?: string; phase?: string; queue?: readonly unknown[] }
       session?: { running?: boolean; queue?: unknown[] }
       sessionId?: string
       inputActions?: { setDraft(text: string): void }
     }
-    const input = (p.useInput ? (p.useInput((s: unknown) => s) as { draft?: string; phase?: string }) : p.input) ?? {}
+    const input = (p.useInput ? (p.useInput((s: unknown) => s) as typeof p.input) : p.input) ?? {}
     const session = (p.useSession ? (p.useSession((s: unknown) => s) as { running?: boolean; queue?: unknown[] }) : p.session) ?? {}
     const inputActions = p.inputActions
     // controller 是会话间共享的单例:面板只对发起优化的那个会话渲染,
@@ -201,7 +201,8 @@ export function createResultDock(controller: OptimizerController) {
     // 旧宿主 phase 只有前四个值,不含 sending,天然不参与该判定。
     const phase = input.phase
     const running = Boolean(session.running)
-    const queued = session.queue?.length ?? 0
+    // 0.3 的待发送队列由 InputState 提供，旧宿主从会话快照读取。
+    const queued = input.queue?.length ?? session.queue?.length ?? 0
     const prevRef = useRef({ running, queued })
     useEffect(() => {
       const prev = prevRef.current
@@ -330,6 +331,7 @@ export function createResultDock(controller: OptimizerController) {
               <SparkleIcon spinning />
               {stage}…({elapsed}s,{t('panel.escCancel')})
             </div>
+            <progress aria-label={stage} style={{ width: '100%', height: 4 }} />
             {liveBody}
           </>
         )}

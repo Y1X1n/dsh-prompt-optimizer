@@ -4,7 +4,7 @@ import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client
 // 的 Context 合并(slots 由 ui-renderer 声明,configForms 由 ui-settings 声明)。
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type {} from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { createOptimizeButton } from './OptimizeButton.js'
 import { createResultDock } from './ResultDock.js'
 import { createSettingsCard } from './SettingsCard.js'
@@ -30,6 +30,8 @@ export const BUTTON_CLASS = 'dsh-po-btn'
 
 /** 设置命名空间 = 组合行 entry id(与 cordis.patch.yml 的 insert id 一致)。 */
 const SETTINGS_ENTRY_ID = 'prompt-optimizer'
+// plugins.bundle.config 的 key 是安装包名，与 loader id 同源。
+declare const __PLUGIN_PACKAGE_NAME__: string
 
 /**
  * U11:键盘可达性。inline style 表达不了 :focus-visible 伪类,注入一段全局样式
@@ -136,41 +138,25 @@ export function apply(ctx: ClientContext): void {
     )
   })
 
-  // 设置入口,双槽位各挂一次,各自宿主只声明/渲染自己认识的那一个:
-  //  - 0.1.x:settings.plugin.item(keyed 槽位,key = 设置命名空间);
-  //  - 0.2.0+:settings.plugins.tab(插件设置页的标签页,id + order + label;
-  //    仅一个第三方标签时官方组件直接整页展示)。
-  //
-  // **两个槽位必须各自独立 inject,不能共用一个回调**:0.2.1-rc.2 起
-  // settings.plugin.item 连字符串都不再出现在任何运行时 bundle 里(npm 包与
-  // 桌面端 app.asar 双向确认),而 SlotCore.register 对未声明槽位是**同步抛错**
-  // ——`slot "settings.plugin.item" is not declared`。共用一个回调会让
-  // 「0.2.1 上先注册 tab、再注册 item 时抛异常」把整个设置页挂载拖垮。
-  // 分开后:inject 回调只在宿主声明了该槽位时触发,任一代恰好挂一次。
-  const slotsAny = ctx.slots as unknown as { inject(name: string, register: () => unknown): void }
-  const registerSettingsTab = (slotCtx: ClientContext): (() => void) => {
-    const slots = slotCtx.slots as unknown as {
-      register(options: Record<string, unknown>, component: unknown): () => void
-    }
-    const card = createSettingsCard(slotCtx, settings.face)
-    return slots.register(
-      {
-        name: 'settings.plugins.tab',
-        id: SETTINGS_ENTRY_ID,
-        order: 30,
-        label: () => translate('panel.title'),
-        inject: () => ({}),
-      },
-      card,
-    )
+  // 0.3 移除了内置插件标签页。0.2.2 同时提供插件详情和旧标签页，
+  // 两个入口共享同一份 configForms 状态。未声明槽位直接 register 会抛错。
+  const card = createSettingsCard(ctx, settings.face)
+  ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register(
+    { name: 'plugins.bundle.config', key: __PLUGIN_PACKAGE_NAME__ },
+    card,
+  ))
+
+  // 旧槽位已从 0.3 的 SlotMap 移除，只在宿主声明对应槽位时注册。
+  const legacy = ctx.slots as unknown as {
+    inject(name: string, register: () => unknown): void
+    register(options: Record<string, unknown>, component: typeof card): () => void
   }
-  const registerSettingsItem = (slotCtx: ClientContext): (() => void) => {
-    const slots = slotCtx.slots as unknown as {
-      register(options: Record<string, unknown>, component: unknown): () => void
-    }
-    const card = createSettingsCard(slotCtx, settings.face)
-    return slots.register({ name: 'settings.plugin.item', key: SETTINGS_ENTRY_ID }, card)
-  }
-  slotsAny.inject('settings.plugins.tab', () => registerSettingsTab(ctx))
-  slotsAny.inject('settings.plugin.item', () => registerSettingsItem(ctx))
+  legacy.inject('settings.plugins.tab', () => legacy.register({
+    name: 'settings.plugins.tab',
+    id: SETTINGS_ENTRY_ID,
+    order: 30,
+    label: () => translate('panel.title'),
+    inject: () => ({}),
+  }, card))
+  legacy.inject('settings.plugin.item', () => legacy.register({ name: 'settings.plugin.item', key: SETTINGS_ENTRY_ID }, card))
 }

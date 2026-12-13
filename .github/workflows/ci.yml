@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '24.22.3'
           cache: npm
       # npm ci 触发 prepare 钩子自动构建 lib/(测试直接跑在构建产物上)。
       - run: npm ci --legacy-peer-deps
