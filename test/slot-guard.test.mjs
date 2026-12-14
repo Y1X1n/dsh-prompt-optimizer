@@ -119,16 +119,11 @@ function host021() {
   console.log('✓ s4 0.1.x 宿主上 tab 分支安全跳过')
 }
 
-// s5. 驱动真实插件，覆盖旧设置入口、新插件详情及两个入口并存的版本。
+// 驱动真实插件，记录它实际注册的槽位和寻址键。
 const bundle = 'plugins.bundle.config'
 const tab = 'settings.plugins.tab'
 const item = 'settings.plugin.item'
-for (const declared of [[item], [tab], [bundle, tab], [bundle]]) {
-  const core = new SlotCore()
-  const children = Object.fromEntries(declared.map(name => [
-    name, { kind: name === tab ? 'list' : 'keyed', scope: 'root' },
-  ]))
-  core.register({ name: 'root', children }, () => null)
+function registerSettings(core) {
   const injectedKeys = []
   const registrations = []
   const ctx = {
@@ -148,6 +143,17 @@ for (const declared of [[item], [tab], [bundle, tab], [bundle]]) {
   }
   assert.doesNotThrow(() => apply(ctx))
   assert.deepEqual(injectedKeys.sort(), [item, tab, bundle].sort(), '设置槽位必须各自独立 inject')
+  return registrations
+}
+
+// s5. 覆盖旧设置入口、新插件详情及两个入口并存的版本。
+for (const declared of [[item], [tab], [bundle, tab], [bundle]]) {
+  const core = new SlotCore()
+  const children = Object.fromEntries(declared.map(name => [
+    name, { kind: name === tab ? 'list' : 'keyed', scope: 'root' },
+  ]))
+  core.register({ name: 'root', children }, () => null)
+  const registrations = registerSettings(core)
   assert.deepEqual(registrations.map(r => r.name).sort(), [...declared].sort())
   for (const { name, key, id } of registrations) {
     assert.equal(core.entries(name).length, 1)
@@ -155,5 +161,23 @@ for (const declared of [[item], [tab], [bundle, tab], [bundle]]) {
   }
 }
 console.log('✓ s5 真实 apply() 在 0.1 / 0.2 / 0.3 各设置入口独立注册，详情页按包名寻址')
+
+// s6. RC2 的内置插件按 item.id 提供独立控件。第三方包仍只在自己的详情页挂载设置。
+{
+  const core = new SlotCore()
+  const control = 'plugins.item.control'
+  core.register({ name: 'root', children: {
+    'plugins.item': { kind: 'list', scope: 'root' },
+    [control]: { kind: 'keyed', scope: 'root' },
+    [bundle]: { kind: 'keyed', scope: 'root' },
+  } }, () => null)
+  core.register({ name: control, key: 'built-in' }, () => null)
+  const existing = core.entries(control).slice()
+  assert.deepEqual(registerSettings(core).map(({ name, key }) => [name, key]), [[bundle, pkg.name]])
+  assert.deepEqual(core.entries(control), existing)
+  assert.equal(core.entries('plugins.item').length, 0)
+  assert.equal(core.entries(bundle).length, 1)
+  console.log('✓ s6 RC2 内置控件与第三方设置并存，设置卡仅挂载一次')
+}
 
 console.log('slot-guard: all passed')

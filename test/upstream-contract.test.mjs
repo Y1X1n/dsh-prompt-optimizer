@@ -119,11 +119,17 @@ console.log("✓ u3b 草稿读写、发送阶段和输入队列均在")
 
 // u4. 第三方插件的配置由插件管理页按 npm 包名渲染。
 const manager = 'node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/'
-const bundle = slotDeclaration(readText(manager + 'types/client/slot-contract.d.ts'), 'plugins.bundle.config')
+const managerSlots = readText(manager + 'types/client/slot-contract.d.ts')
+const bundle = slotDeclaration(managerSlots, 'plugins.bundle.config')
 assert.ok(bundle)
 assert.match(bundle, /kind:\s*['"]keyed['"]/)
 assert.match(bundle, /scope:\s*['"]root['"]/)
-assert.match(readText(manager + 'client.js'), /plugins\.bundle\.config/)
+assert.match(bundle, /owner:\s*PluginConfigViewProps/)
+// 仅检查槽位名会误把声明或列表索引当成详情页渲染。RC2 的内置控件使用 item.id，
+// 插件包配置仍由详情页使用包名 .name 寻址。不依赖构建后局部变量的名称。
+const managerClient = readText(manager + 'client.js')
+assert.match(managerClient, /['"`]plugins\.bundle\.config['"`]\s*,\s*\{\s*view:\s*['"`]page['"`]\s*\}\s*,\s*\{\s*entryKey:\s*[\w$]+\.name\b/,
+  '插件详情页应按包名渲染 plugins.bundle.config')
 assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-plugin-manager'))
 assert.ok(!pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings-plugins'))
 console.log('✓ u4 plugins.bundle.config 类型、运行时和插件清单一致')
