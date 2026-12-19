@@ -21,7 +21,7 @@ const root = resolve(import.meta.dirname, '..')
 const nmDir = join(root, 'node_modules', '@deepseek-ai')
 
 /**
- * 已发布、需要真实类型的包(钉版本,与 dsh CLI 0.3.0-rc.2 的内置包一致)。
+ * 已发布、需要真实类型的包(钉版本,与 dsh CLI 0.3.0-rc.4 的内置包一致)。
  *
  * 0.1.2 起上游把客户端运行时拆进了消费方:`dsh-client-runtime` 与
  * `dsh-host-apiproxy` 不再发布(restricted),`ClientContext` 由 cordis 的
@@ -31,30 +31,30 @@ const nmDir = join(root, 'node_modules', '@deepseek-ai')
  * dsh-attachment 均改为从它导入并再导出),故一并钉真实类型。
  */
 const PACKAGES = {
-  'dsh-client-connection': '0.3.0-rc.2',
-  'dsh-client-ui-slots': '0.3.0-rc.2',
-  'dsh-client-ui-conversation': '0.3.0-rc.2',
-  'dsh-client-ui-session': '0.3.0-rc.2',
-  'dsh-client-ui-settings': '0.3.0-rc.2',
-  'dsh-client-ui-plugin-manager': '0.3.0-rc.2',
-  'dsh-client-ui-renderer': '0.3.0-rc.2',
-  'dsh-api-remotes': '0.3.0-rc.2',
-  'dsh-api-settings-controller': '0.3.0-rc.2',
-  'dsh-api-session-controller': '0.3.0-rc.2',
-  'dsh-client-ui-model-selection': '0.3.0-rc.2',
-  'dsh-client-store': '0.3.0-rc.2',
-  'dsh-attachment': '0.3.0-rc.2',
-  'dsh-brand': '0.3.0-rc.2',
-  'dsh-client-locale': '0.3.0-rc.2',
-  'dsh-client-ui-primitives': '0.3.0-rc.2',
-  'dsh-commands': '0.3.0-rc.2',
-  'dsh-error': '0.3.0-rc.2',
-  'dsh-llm-retry': '0.3.0-rc.2',
-  'dsh-session': '0.3.0-rc.2',
-  'dsh-session-projection': '0.3.0-rc.2',
-  'dsh-token-meter': '0.3.0-rc.2',
-  'dsh-tool-todo': '0.3.0-rc.2',
-  'dsh-tools': '0.3.0-rc.2',
+  'dsh-client-connection': '0.3.0-rc.4',
+  'dsh-client-ui-slots': '0.3.0-rc.4',
+  'dsh-client-ui-conversation': '0.3.0-rc.4',
+  'dsh-client-ui-session': '0.3.0-rc.4',
+  'dsh-client-ui-settings': '0.3.0-rc.4',
+  'dsh-client-ui-plugin-manager': '0.3.0-rc.4',
+  'dsh-client-ui-renderer': '0.3.0-rc.4',
+  'dsh-api-remotes': '0.3.0-rc.4',
+  'dsh-api-settings-controller': '0.3.0-rc.4',
+  'dsh-api-session-controller': '0.3.0-rc.4',
+  'dsh-client-ui-model-selection': '0.3.0-rc.4',
+  'dsh-client-store': '0.3.0-rc.4',
+  'dsh-attachment': '0.3.0-rc.4',
+  'dsh-brand': '0.3.0-rc.4',
+  'dsh-client-locale': '0.3.0-rc.4',
+  'dsh-client-ui-primitives': '0.3.0-rc.4',
+  'dsh-commands': '0.3.0-rc.4',
+  'dsh-error': '0.3.0-rc.4',
+  'dsh-llm-retry': '0.3.0-rc.4',
+  'dsh-session': '0.3.0-rc.4',
+  'dsh-session-projection': '0.3.0-rc.4',
+  'dsh-token-meter': '0.3.0-rc.4',
+  'dsh-tool-todo': '0.3.0-rc.4',
+  'dsh-tools': '0.3.0-rc.4',
 }
 
 mkdirSync(nmDir, { recursive: true })

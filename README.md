@@ -65,7 +65,7 @@ DeepSeek Harness 插件:在会话输入框(发送栏)旁提供一个「优化」
 
 ## 安装
 
-安装前用 `dsh --version` 确认版本。DSH `0.3.0-rc.2` 的 npm CLI 要求 Node.js `^24.22.3 || >=26.13.1`。官方桌面端请使用应用自带的 CLI 和 `desktop` profile。
+安装前用 `dsh --version` 确认版本。DSH `0.3.0-rc.4` 的 npm CLI 要求 Node.js `^24.22.3 || >=26.13.1`。官方桌面端请使用应用自带的 CLI 和 `desktop` profile。
 
 ### 从 npm 安装(推荐,最简)
 
@@ -110,10 +110,11 @@ dsh plugin --profile web remove @y1x1n/dsh-prompt-optimizer
 
 ## 兼容性
 
-> **v0.7.1 兼容性**
+> **v0.7.2 兼容性**
 >
 > | dsh 版本 | 优化路由 / 模型调用 | 设置页(含 GitHub 入口) | 发送栏按钮 / 结果面板 | 携带会话上下文 |
 > |---|---|---|---|---|
+> | **0.3.0-rc.4（Web）** | ✅ 本地模拟模型，真实 SSE | ✅ 插件详情、连接测试 | ✅ 替换、撤回与 Esc 取消 | ✅ 用户与助手消息 |
 > | **0.3.0-rc.2（Web）** | ✅ 本地模拟模型，真实 SSE | ✅ 插件详情、固定模型与连接测试 | ✅ 替换、撤回与 Esc 取消 | ✅ 用户与助手消息 |
 > | **0.3.0-rc.1（Web）** | ✅ 本地模拟模型，真实 SSE | ✅ 插件详情页、持久化、连接测试 | ✅ 替换和撤回 | ✅ 用户与助手消息 |
 > | **0.2.2-rc.5(Web + rc.5 CLI)** | ✅ 实测(成功产出优化稿) | ✅ 实测(标签页 + 设置卡读写 + 连接测试) | ✅ 实测 | ✅ 契约核对 |
@@ -128,7 +129,7 @@ dsh plugin --profile web remove @y1x1n/dsh-prompt-optimizer
 > | **0.1.2-rc.1 / 0.1.2-alpha.5** | ✅ 实测 | ✅ 实测 | ✅ 实测 | 降级(无 `ctx.sessions`) |
 > | **0.1.1-rc.2 及以下**(0.1.0-rc.7+) | ✅ 实测 | ✅ 实测 | ✅ 实测 | 降级(无 `ctx.sessions`) |
 >
-> 版本范围为 `>=0.1.0-rc.7 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`。0.3 系列从 RC1 开始支持。旧版记录来自相应版本的实测。详见 [RC2 代码变动与验证](docs/dsh-030-rc2-diff.md) 和 [RC1 代码变动与验证](docs/dsh-030-rc1-diff.md)。
+> 版本范围为 `>=0.1.0-rc.7 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`。0.3 系列从 RC1 开始支持。旧版记录来自相应版本的实测。详见 [RC4 代码变动与验证](docs/dsh-030-rc4-diff.md)、[RC2 代码变动与验证](docs/dsh-030-rc2-diff.md) 和 [RC1 代码变动与验证](docs/dsh-030-rc1-diff.md)。
 >
 > **关于「产物核对」**:v0.6.0 的 0.2.1-rc.2 支持是对**上游随包发布的真实运行时**逐项核对得到的(槽位声明、`SlotCore` 抛错行为、`ctx.sessions` 提供方、`session/page` 分页语义、`ConfigFormSnapshot` 形状、`engines.dsh` 校验、client baseline 静态模块表),并配有针对性回归测试;当时未在 0.2.1-rc.2 的真实 GUI 里点通全流程(本机实例需要 launch token)。**v0.6.2 的 0.2.1-rc.3 支持升级为真实端到端实测**:用官方桌面端自带的 rc.3 runtime CLI 引导临时 profile 并安装发布的 tgz,在页面上确认了发送栏「优化」按钮、`settings.plugins.tab` 标签页与设置卡渲染、设置写入落盘到 profile 补丁;优化请求确实到达 Host 路由并经 SSE 返回上游错误(测试账户余额为 0,因此验证的是错误态而非成功输出)。逐项差异核对见 [`docs/dsh-021-rc3-diff.md`](docs/dsh-021-rc3-diff.md)。此标注自 v0.3.15 起在每个 Release 说明中固定维护,更早 Release 的说明已回溯补注。
 
@@ -137,7 +138,7 @@ dsh plugin --profile web remove @y1x1n/dsh-prompt-optimizer
 - **会话标注恒存在(v0.5.0 补强 opencode)**:v0.4.0 的标注依赖客户端携带会话 id,个别宿主形态不向槽位组件投递 `sessionId` 时请求体会缺失、opencode 依旧报「缺少请求头」。0.5.0 起 Host 侧兜底:客户端未携带(或为空白)时标注合成 id `prompt-optimizer-one-shot`,任何调用路径都满足会话头要求;客户端正常携带时仍用真实会话 id(计量归属不变)。注意旧 profile 里装的插件(0.3.x 及更早)不含修复,升级到 0.5.0+ 并重启宿主/刷新页面。
 - **官方桌面端安装**:桌面应用首次启动初始化 `desktop` profile 后,完全退出应用,用应用自带 CLI 安装并重启:`"E:\Deepseek-Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add @y1x1n/dsh-prompt-optimizer`(macOS/Linux 路径见应用安装目录);不要用 npm 版 CLI 管理桌面保留 profile。
 
-- 开发时使用 `@deepseek-ai/*` **0.3.0-rc.2** 的 24 个类型包和 `dsh-llm`，配合 Cordis 4.2、Schemastery 3.20 及 React 19。客户端使用宿主提供的 React。
+- 开发时使用 `@deepseek-ai/*` **0.3.0-rc.4** 的 24 个类型包和 `dsh-llm`，配合 Cordis 4.2、Schemastery 3.20 及 React 19。客户端使用宿主提供的 React。
 - 已在 **macOS** 端通过自动化实测(2026-09-02,macOS 26.5(Darwin 25.5.0),Node.js v26.0.0,`npm install --legacy-peer-deps` 后 `sync:types` / `typecheck` / `build` / `npm test` 全部通过,62 项测试全绿);CI 现同时在 ubuntu-latest 与 macos-latest 上跑 typecheck + 全量测试(@ruijiaang-lab,#3)。
 - **dsh-settings API 兼容层**:0.1.2 线重写了设置 API(独立函数 `installSettingsSection` 移除,改为 `ctx.settings` 服务的 `installSection` 方法)。0.3.16+ 运行时按能力探测自动分派:新 API 存在则走新接口,否则内联等价实现(register+watch+卸载回落),settings 服务整体缺席时回落组合层配置。
 - **客户端类型面随 0.1.2/0.1.5 迁移**(v0.3.17 适配):`dsh-client-runtime` 包已从上游移除,`ClientContext` 即 cordis 的 `Context`;`SettingsScope` 迁至 `@deepseek-ai/dsh-client-ui-settings/client`(其 `SettingsScopeBinder` 自带 `ctx.settingsScope` 的 Context 合并,插件不再重复声明,否则合并冲突);`ctx.slots` 的合并由 `@deepseek-ai/dsh-client-ui-renderer/client` 提供。`HistoryEntry` / `ModelProviderGroup` 迁入未发布的 `dsh-api-session-controller`,插件改在 `src/client/host-faces.ts` 自带最小结构面,不再追上游类型。
@@ -169,7 +170,7 @@ dsh plugin --profile web remove @y1x1n/dsh-prompt-optimizer
 - **卸载后按钮还在?** 插件集合变更需重启 `dsh web` 才生效;刷新页面不够。
 
 ## 验证状态
-**v0.7.1** 在 Windows 的 DSH `0.3.0-rc.2` Web 上通过 Edge 验证。使用本地模拟模型，检查了插件升级后的设置、模型切换、会话上下文、流式优化、替换、撤回和取消。详见[验证记录](docs/dsh-030-rc2-diff.md)。
+**v0.7.2** 在 Windows 的本机 Web 端 DSH `0.3.0-rc.4` 上通过 Edge 验证。使用本地模拟模型，检查了插件详情与连接测试、流式优化、替换、撤回、取消、发送后关闭和会话上下文。详见[验证记录](docs/dsh-030-rc4-diff.md)。
 
 **v0.6.7 修复反代 + 自定义域名部署的 403**(2026-11-29,Windows,rc.5 runtime CLI 引导测试 profile + `--trusted-host` 真实 HTTP 验证):已声明域名的 `Host/Origin` 请求通过围栏(400「提示词内容为空」,修复前必然 403),未声明 Host、子域后缀混淆与跨站 Origin 仍 403,反代重写出的冗余 `:443` Host 不再误判跨站,同一 trusted Host 下真实优化调用**成功产出优化稿**(4.6s / 47.9s / 2.5s 三次);详见 [`docs/release-v0.6.7.md`](docs/release-v0.6.7.md)。**v0.6.6 在真实 0.2.2-rc.5 Web 端到端验证**(2026-11-21,Windows,npm 发布的 rc.5 CLI 引导全新 profile + 无头 Edge/Playwright 真实驱动):Host 日志 `[dsh-prompt-optimizer] loaded`;发送栏「优化」按钮随草稿输入由 disabled 变 enabled;点击后流式输出,**2.6s 成功产出优化稿**,徽章 `magpie / trae-cn/deepseek-v4.1-flash-max · 用时 2.6s`,面板出现「替换输入框 / 复制 / 重新优化 / 关闭」;「替换输入框 → 撤回」路径正常(替换后面板显示「已替换 ✓」,撤回恢复原文 29 字符);设置 → 内置插件 → 「提示词优化」标签页与设置卡完整渲染,模型下拉列出宿主全部目录,「测试连接」返回 `连接正常:deepseek-official / deepseek-flash(609ms)`,输出语言 zh → en → zh 切换均写入 profile 的 `cordis.patch.yml`;浏览器控制台零 error、零未捕获异常。**v0.6.5 在真实 0.2.2-rc.3 Web 端到端验证**(2026-11-16,Windows,官方桌面端自带的 rc.3 runtime CLI 引导独立 profile + 无头 Chrome/CDP 真实驱动):Host 日志 `[dsh-prompt-optimizer] loaded`;发送栏「优化」按钮随草稿输入由 disabled 变 enabled;点击后流式输出,两次实测分别 **4.2s / 5.3s 成功产出优化稿**,徽章 `magpie / trae-cn/deepseek-v4.1-flash-max · 用时 4.2s`(截图为首次运行),面板出现「替换输入框 / 复制 / 重新优化 / 关闭」;「替换输入框 → 撤回」路径正常(替换后面板显示「已替换 ✓」,撤回恢复原文);设置 → 内置插件 → 「提示词优化」标签页与设置卡完整渲染,模型下拉列出宿主全部目录,输出语言 zh → en → zh 切换均写入 profile 的 `cordis.patch.yml`;浏览器控制台零 error、零未捕获异常。**v0.6.4 在真实 0.2.2-rc.1 Web 端到端验证**(2026-11-11,Windows,官方桌面端自带的 rc.1 runtime CLI 引导独立 profile + 无头 Chrome/CDP 真实驱动):Host 日志 `[dsh-prompt-optimizer] loaded`;发送栏「优化」按钮随草稿输入由 disabled 变 enabled;点击后流式输出,两次实测分别 **13.4s / 5.7s 成功产出优化稿**,徽章 `magpie / trae-cn/deepseek-v4.1-flash-max · 用时 5.7s`,面板出现「替换输入框 / 复制 / 重新优化 / 关闭」;「替换输入框 → 撤回」路径正常;设置 → 内置插件 → 「提示词优化」标签页与设置卡完整渲染,模型下拉列出宿主全部目录,切换输出语言写入 profile 的 `cordis.patch.yml`;浏览器控制台零 error、零未捕获异常。**v0.6.3 在真实 0.2.1-rc.5 Web 端到端验证**(2026-10-31,Windows,官方桌面端自带的 rc.5 runtime CLI 引导独立 profile + 无头 Chrome/CDP 真实驱动):Host 日志 `[dsh-prompt-optimizer] loaded`;发送栏「优化」按钮随草稿输入由 disabled 变 enabled;点击后流式输出,约 6-7s **成功产出优化稿**,面板出现「替换输入框 / 复制 / 重新优化 / 关闭」,徽章 `magpie / trae-cn/deepseek-v4.1-flash-max · 用时 5.9s`(另一次实测 7.0s);设置 → 内置插件 → 「提示词优化」标签页与设置卡完整渲染,模型下拉列出宿主全部目录;浏览器控制台零错误。**v0.6.2 在真实 0.2.1-rc.3 Web 端到端验证**(2026-10-26,Windows,官方桌面端自带的 rc.3 runtime CLI 引导临时 profile + 浏览器驱动):安装发布的 tgz 后 Host 启动日志出现 `[dsh-prompt-optimizer] loaded`、路由已注册;页面发送栏「优化」按钮随输入出现并带本插件样式类;点击后结果面板打开,请求经 Host 路由与 SSE 返回上游错误(`QUOTA: Insufficient Balance`,测试账户余额为 0——错误态与透传链路由此验证);设置页「内置插件 → 提示词优化」标签页与设置卡完整渲染,切换输出语言后写入持久化到 profile 的 `cordis.patch.yml`。已在真实环境验证(dsh 0.1.0-rc.8 实测 + 0.1.1-rc.2 复测,Windows,详见「兼容性」);macOS 端自动化实测通过(2026-09-02,macOS 26.5,62 项测试全绿,CI 亦常驻 macos-latest 跑全量测试);**v0.3.16 起 0.1.2 线(dsh 0.1.2-rc.1 / 0.1.2-alpha.5)完成端到端实测**(发送栏按钮、结果面板、设置卡片、优化路由与 SSE);**v0.3.17 起 0.1.5-rc.1 完成端到端实测**(2026-09-10,Windows,真实 profile + 浏览器驱动:发送栏「优化」按钮随输入启停、点击后面板打开并按 SSE 透传上游错误、设置卡片折叠摘要与展开配置齐全),**并在 0.1.5-rc.2 上完成全链路复测**(2026-09-11:组合层注入、Host 加载、路由契约、SSE 端到端、四种策略路径、client bundle 槽位与设置卡 API 全项通过);v0.3.9–0.3.11 另在**第三方免费模型**(openrouter 的 `minimax/minimax-m3:free`,不输出标记格式)上完成端到端实测:模板/意图双策略、保真逐要素保留、待补充标记、记忆链与取消保留等行为均按设计工作,并据此修复了快速模式的格式误报。
 
