@@ -114,7 +114,7 @@ dsh plugin --profile web remove @y1x1n/dsh-prompt-optimizer
 >
 > | dsh 版本 | 优化路由 / 模型调用 | 设置页(含 GitHub 入口) | 发送栏按钮 / 结果面板 | 携带会话上下文 |
 > |---|---|---|---|---|
-> | **0.4.0-rc.1（Desktop / Web）** | 📐 类型与契约测试 | 📐 类型与契约测试 | 📐 类型与契约测试 | 📐 类型与契约测试 |
+> | **0.4.0-rc.1（Desktop / Web）** | ✅ 真实模型调用，10.4s 产出优化稿 | ✅ 插件详情设置卡、模型目录下拉与刷新 | ✅ 优化按钮、结果面板、替换输入框 | — 未单独实测 |
 > | **0.3.0-rc.4（Web）** | ✅ 本地模拟模型，真实 SSE | ✅ 插件详情、连接测试 | ✅ 替换、撤回与 Esc 取消 | ✅ 用户与助手消息 |
 > | **0.3.0-rc.2（Web）** | ✅ 本地模拟模型，真实 SSE | ✅ 插件详情、固定模型与连接测试 | ✅ 替换、撤回与 Esc 取消 | ✅ 用户与助手消息 |
 > | **0.3.0-rc.1（Web）** | ✅ 本地模拟模型，真实 SSE | ✅ 插件详情页、持久化、连接测试 | ✅ 替换和撤回 | ✅ 用户与助手消息 |
@@ -130,11 +130,11 @@ dsh plugin --profile web remove @y1x1n/dsh-prompt-optimizer
 > | **0.1.2-rc.1 / 0.1.2-alpha.5** | ✅ 实测 | ✅ 实测 | ✅ 实测 | 降级(无 `ctx.sessions`) |
 > | **0.1.1-rc.2 及以下**(0.1.0-rc.7+) | ✅ 实测 | ✅ 实测 | ✅ 实测 | 降级(无 `ctx.sessions`) |
 >
-> 版本范围为 `>=0.1.0-rc.7 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`。0.3 系列从 RC1 开始支持，0.4 系列从 RC1 开始支持（📐 = 仅类型与契约测试通过，未做真实端到端实测）。旧版记录来自相应版本的实测。详见 [RC4 代码变动与验证](docs/dsh-030-rc4-diff.md)、[RC2 代码变动与验证](docs/dsh-030-rc2-diff.md) 和 [RC1 代码变动与验证](docs/dsh-030-rc1-diff.md)。
+> 版本范围为 `>=0.1.0-rc.7 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`。0.3 系列从 RC1 开始支持，0.4 系列从 RC1 开始支持（📐 = 仅类型与契约测试通过，未做真实端到端实测；0.4.0-rc.1 行为隔离 verify profile 上的真实 GUI 实测）。旧版记录来自相应版本的实测。详见 [RC4 代码变动与验证](docs/dsh-030-rc4-diff.md)、[RC2 代码变动与验证](docs/dsh-030-rc2-diff.md) 和 [RC1 代码变动与验证](docs/dsh-030-rc1-diff.md)。
 >
 > **关于「产物核对」**:v0.6.0 的 0.2.1-rc.2 支持是对**上游随包发布的真实运行时**逐项核对得到的(槽位声明、`SlotCore` 抛错行为、`ctx.sessions` 提供方、`session/page` 分页语义、`ConfigFormSnapshot` 形状、`engines.dsh` 校验、client baseline 静态模块表),并配有针对性回归测试;当时未在 0.2.1-rc.2 的真实 GUI 里点通全流程(本机实例需要 launch token)。**v0.6.2 的 0.2.1-rc.3 支持升级为真实端到端实测**:用官方桌面端自带的 rc.3 runtime CLI 引导临时 profile 并安装发布的 tgz,在页面上确认了发送栏「优化」按钮、`settings.plugins.tab` 标签页与设置卡渲染、设置写入落盘到 profile 补丁;优化请求确实到达 Host 路由并经 SSE 返回上游错误(测试账户余额为 0,因此验证的是错误态而非成功输出)。逐项差异核对见 [`docs/dsh-021-rc3-diff.md`](docs/dsh-021-rc3-diff.md)。此标注自 v0.3.15 起在每个 Release 说明中固定维护,更早 Release 的说明已回溯补注。
 
-- **v0.8.0 适配 dsh 0.4.0-rc.1（类型与契约测试级，未做真实端到端）**:①类型基线（`sync:types` 24 个钉版包 + devDeps `dsh-client-ui-slots`/`dsh-llm`）升到 `0.4.0-rc.1`，`cordis` 升到 `~4.3.0`；②客户端模型目录服务键随 0.4 改为冒号分隔：优先 `remote:models`、回落 `remote.models`；③`engines.dsh` 增加 `>=0.4.0-rc.1 <0.5.0-0`。0.4.0 的破坏性变更（`ctx.on/once` 事件签名、`agents.create` 等）本插件未使用；Host/Client 真实加载、设置卡渲染与完整优化链路**尚未实测**。
+- **v0.8.0 适配 dsh 0.4.0-rc.1（类型与契约测试 + 真实 GUI 端到端）**:①类型基线（`sync:types` 24 个钉版包 + devDeps `dsh-client-ui-slots`/`dsh-llm`）升到 `0.4.0-rc.1`，`cordis` 升到 `~4.3.0`；②客户端模型目录服务键随 0.4 改为冒号分隔：优先 `remote:models`、回落 `remote.models`；③`engines.dsh` 增加 `>=0.4.0-rc.1 <0.5.0-0`。0.4.0 的破坏性变更（`ctx.on/once` 事件签名、`agents.create` 等）本插件未使用。已在隔离 verify profile（真实 0.4.0-rc.1 runtime）通过真实 GUI 实测：Host 启动日志 `[dsh-prompt-optimizer] loaded, POST /dsh-prompt-optimizer/optimize`；插件详情设置卡的模型目录下拉经 `remote:models` 列出真实模型，点刷新仍正常；对真实模型点「优化」10.4s 产出优化稿，「替换输入框」成功回填。未单独实测：携带会话上下文、撤回 / Esc 取消、连接测试与 GitHub 外链。
 - **v0.4.0 适配 dsh 0.2.0-rc.2(2026-10-03,Windows,真实 profile 端到端)**:①设置迁移——0.2.0 移除 `settingsScope` 服务与 `settings.plugin.item` 槽位,设置改由宿主按插件 Config schema 自动生成表单;本插件 Config 全字段声明 `.volatile()`(volatile 字段经引用 cell 原位更新,**修改设置不重挂载插件**),客户端经 `configForms` 读写,设置卡同时注册 0.2.0 的 `settings.plugins.tab` 与 0.1.x 的 `settings.plugin.item` 双槽位,宿主各自渲染认识的那一个;②设置卡按 0.2.0 官方设计语言重做(平铺行布局、官方同款分段控件与开关、`configure({auto:false})` 关闭宿主原生表单避免重复);③消息源 `kind:'plugin'` 以结构断言跨过 0.2.0 收窄后的联合类型(运行时按 merge-extensible 容忍);④已在 **0.2.0-rc.2 Web**(按钮、SSE 面板、模型目录 RPC、设置卡读写与撤销、配置写入 profile 补丁且插件不重启)与**官方桌面端**(Electron `DeepSeek Harness 0.2.0-rc.2`,desktop profile 经应用自带 CLI 安装,发送栏按钮与设置卡 UIA 实测)通过验证。
 - **llm 调用标注会话 id(v0.4.0 修复 opencode)**:opencode(`opencode-go`)要求请求携带 `x-opencode-session` 会话头,pi-ai 适配器仅在 `GenerateOptions.sessionId` 存在时注入——插件的一次性调用原本不带,被 API 以缺少请求头拒绝(表现为 opencode 无法测试连接/优化)。现客户端优化请求携带会话 id 由 Host 标注(费用等会话级计量随之正确归属),探活标注固定合成 id;其余适配器视其为模型不可见的传输元数据,不外发。
 - **会话标注恒存在(v0.5.0 补强 opencode)**:v0.4.0 的标注依赖客户端携带会话 id,个别宿主形态不向槽位组件投递 `sessionId` 时请求体会缺失、opencode 依旧报「缺少请求头」。0.5.0 起 Host 侧兜底:客户端未携带(或为空白)时标注合成 id `prompt-optimizer-one-shot`,任何调用路径都满足会话头要求;客户端正常携带时仍用真实会话 id(计量归属不变)。注意旧 profile 里装的插件(0.3.x 及更早)不含修复,升级到 0.5.0+ 并重启宿主/刷新页面。
